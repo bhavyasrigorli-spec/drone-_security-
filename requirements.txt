@@ -1,8 +1,6 @@
 
 streamlit
-opencv-python
-transformers
-torch
-pillow
-pandas
-pytest
+opencv-python-headless
+ultralytics
+python-dotenv
+google-genai

@@ -2,61 +2,80 @@
 import os
 import time
 import json
+import streamlit as st
 
 from dotenv import load_dotenv
 from google import genai
 
-# Load API key from .env
+# Load local .env file (used when running on your computer)
 load_dotenv()
 
-api_key = os.getenv("GEMINI_API_KEY")
 
-# Initialize Gemini
-client = genai.Client(api_key=api_key)
+def get_api_key():
+    # First check local environment variables
+    api_key = os.getenv("GEMINI_API_KEY")
+
+    # If not found, check Streamlit Cloud Secrets
+    if not api_key:
+        try:
+            api_key = st.secrets["GEMINI_API_KEY"]
+        except (KeyError, FileNotFoundError):
+            api_key = None
+
+    return api_key
 
 
 def generate_security_report(incidents, telemetry):
 
-    # Handle empty incident history
     if incidents is None:
         incidents = []
 
-    # Prepare information for Gemini
-    prompt = f"""
-    You are a Drone Security Analyst AI.
-
-    Analyze the following drone information.
-
-    INCIDENT RECORDS:
-    {json.dumps(incidents, indent=2)}
-
-    If the incident list is empty, state that no video incidents
-have been recorded. Still analyze the available drone telemetry.
-
-    DRONE TELEMETRY:
-    {json.dumps(telemetry, indent=2)}
-
-    Analyze:
-    1. Detected security events.
-    2. Drone altitude and speed.
-    3. Remaining battery level.
-    4. Any unusual telemetry values.
-    5. Possible operational concerns.
-
-    Important rules:
-    - Do not assume detecting people or vehicles means a threat.
-    - Do not invent events or evidence.
-    - Treat unusual telemetry as an operational concern, not proof of an attack.
-    - Recommend human verification.
-
-    Return ONLY a valid JSON object containing:
-    1. summary
-    2. risk_level (High, Moderate, or Normal)
-    3. analysis
-    4. recommendations (list)
-    """
-
     try:
+        # Get API key
+        api_key = get_api_key()
+
+        if not api_key:
+            raise ValueError(
+                "Gemini API key is not configured."
+            )
+
+        # Initialize Gemini client
+        client = genai.Client(api_key=api_key)
+
+        # Prepare information for Gemini
+        prompt = f"""
+        You are a Drone Security Analyst AI.
+
+        Analyze the following drone information.
+
+        INCIDENT RECORDS:
+        {json.dumps(incidents, indent=2)}
+
+        If the incident list is empty, state that no video incidents
+        have been recorded. Still analyze the available drone telemetry.
+
+        DRONE TELEMETRY:
+        {json.dumps(telemetry, indent=2)}
+
+        Analyze:
+        1. Detected security events.
+        2. Drone altitude and speed.
+        3. Remaining battery level.
+        4. Any unusual telemetry values.
+        5. Possible operational concerns.
+
+        Important rules:
+        - Do not assume detecting people or vehicles means a threat.
+        - Do not invent events or evidence.
+        - Treat unusual telemetry as an operational concern, not proof of an attack.
+        - Recommend human verification.
+
+        Return ONLY a valid JSON object containing:
+        1. summary
+        2. risk_level (High, Moderate, or Normal)
+        3. analysis
+        4. recommendations (list)
+        """
 
         # Primary and fallback Gemini models
         models = [
@@ -67,13 +86,11 @@ have been recorded. Still analyze the available drone telemetry.
         response = None
         last_error = None
 
-        # Try each model
         for model_name in models:
 
             for attempt in range(2):
 
                 try:
-
                     response = client.models.generate_content(
                         model=model_name,
                         contents=prompt,
@@ -81,11 +98,9 @@ have been recorded. Still analyze the available drone telemetry.
                             "response_mime_type": "application/json"
                         }
                     )
-
                     break
 
                 except Exception as e:
-
                     last_error = e
 
                     if "503" in str(e) or "429" in str(e):
@@ -101,7 +116,6 @@ have been recorded. Still analyze the available drone telemetry.
                 f"All Gemini model attempts failed: {last_error}"
             )
 
-        # Convert Gemini response into Python dictionary
         report = json.loads(response.text)
 
         return {
